@@ -10,7 +10,7 @@ import httpx
 
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 DEFAULT_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:14b")
-_TIMEOUT = httpx.Timeout(connect=5.0, read=180.0, write=30.0, pool=5.0)
+_TIMEOUT = httpx.Timeout(connect=10.0, read=None, write=60.0, pool=10.0)
 
 
 async def health_check() -> bool:
@@ -21,6 +21,18 @@ async def health_check() -> bool:
             return resp.status_code == 200
     except Exception:
         return False
+
+
+async def list_models() -> list[str]:
+    """Retorna os nomes dos modelos disponiveis no Ollama."""
+    try:
+        async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
+            resp = await client.get(f"{OLLAMA_BASE_URL}/api/tags")
+            resp.raise_for_status()
+            data = resp.json()
+            return [m["name"] for m in data.get("models", [])]
+    except Exception:
+        return []
 
 
 async def chat(

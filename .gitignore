@@ -40,3 +40,15 @@ Thumbs.db
 # Logs
 *.log
 
+# OpenCode
+.opencode/
+
+# Visual Studio
+.vs/
+
+# Data (SQLite local)
+data/
+
+# Scripts avulsos
+test_opencode.py
+

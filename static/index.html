@@ -81,6 +81,24 @@
     .workspace-row { display: none; }
     body.agent-mode .workspace-row { display: flex; }
 
+    .model-row { display: flex; gap: 6px; align-items: center; }
+    .model-row select {
+      flex: 1; background: var(--bg); border: 1px solid var(--border); color: var(--text);
+      padding: 9px 11px; border-radius: 8px; font-size: 13px; outline: none;
+      cursor: pointer; appearance: none; -webkit-appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23888899'/%3E%3C/svg%3E");
+      background-repeat: no-repeat; background-position: right 10px center;
+      padding-right: 28px;
+    }
+    .model-row select:focus { border-color: var(--accent); }
+    .model-refresh {
+      width: 32px; height: 36px; background: none; border: 1px solid var(--border);
+      color: var(--text-dim); border-radius: 8px; cursor: pointer; font-size: 14px;
+      display: flex; align-items: center; justify-content: center;
+      transition: border-color .2s, color .2s; flex-shrink: 0;
+    }
+    .model-refresh:hover { border-color: var(--accent); color: var(--accent); }
+
     .status { display: flex; align-items: center; gap: 8px; }
     .dot {
       width: 8px; height: 8px; border-radius: 50%; background: var(--red);
@@ -277,6 +295,37 @@
     @supports (padding: env(safe-area-inset-bottom)) {
       .input-wrap { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
     }
+
+    /* ── Sessions ──────────────────────────────────────────────────── */
+    .sessions-panel { border-top: 1px solid var(--border); padding-top: 14px; display: flex; flex-direction: column; gap: 6px; }
+    .new-session-btn {
+      padding: 8px; border: 1px dashed var(--border);
+      background: transparent; color: var(--text-dim); border-radius: 8px;
+      cursor: pointer; font-size: 12px; transition: border-color .2s, color .2s;
+      touch-action: manipulation;
+    }
+    .new-session-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .sessions-list { display: flex; flex-direction: column; gap: 2px; max-height: 200px; overflow-y: auto; }
+    .sessions-list::-webkit-scrollbar       { width: 3px; }
+    .sessions-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+    .session-item {
+      display: flex; align-items: center; gap: 6px;
+      padding: 7px 9px; border-radius: 8px; cursor: pointer;
+      border: 1px solid transparent; transition: background .15s, border-color .15s;
+    }
+    .session-item:hover  { background: var(--surface2); }
+    .session-item.active { background: var(--accent-dim); border-color: var(--accent); }
+    .session-info { flex: 1; min-width: 0; }
+    .session-title { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .session-meta  { font-size: 10px; color: var(--text-dim); margin-top: 1px; }
+    .session-item.active .session-title { color: #fff; }
+    .session-del {
+      background: none; border: none; color: var(--text-dim); cursor: pointer;
+      font-size: 13px; padding: 2px 4px; border-radius: 4px; flex-shrink: 0;
+      opacity: 0; transition: opacity .15s, color .15s; line-height: 1;
+    }
+    .session-item:hover .session-del { opacity: 1; }
+    .session-del:hover { color: var(--red); }
   </style>
 </head>
 <body>
@@ -289,7 +338,7 @@
     <div class="logo-icon">♛</div>
     <div>
       <div class="logo-name">IASMART-QUEEN</div>
-      <div class="logo-sub">Ollama · local</div>
+      <div class="logo-sub" id="logo-sub">Multi-provider · local-first</div>
     </div>
     <button class="sidebar-close" onclick="closeSidebar()" aria-label="Fechar menu">✕</button>
   </div>
@@ -298,13 +347,25 @@
     <div class="section-label">Modo</div>
     <div class="mode-btns">
       <button class="mode-btn active" id="btn-chat"  onclick="setMode('chat')">💬 Chat</button>
-      <button class="mode-btn"        id="btn-agent" onclick="setMode('agent')">🤖 Agente</button>
+      <button class="mode-btn"        id="btn-agent" onclick="setMode('agent')"> Agente</button>
+    </div>
+  </div>
+
+  <div class="field">
+    <div class="section-label">Provider</div>
+    <div class="model-row">
+      <select id="provider-input" onchange="onProviderChange()"></select>
+      <button class="model-refresh" onclick="testProvider()" title="Testar conexão">🔍</button>
+      <button class="model-refresh" onclick="loadProviders()" title="Recarregar providers">&#8635;</button>
     </div>
   </div>
 
   <div class="field">
     <div class="section-label">Modelo</div>
-    <input id="model-input" type="text" value="qwen2.5:14b" autocomplete="off" spellcheck="false">
+    <div class="model-row">
+      <select id="model-input" onchange="onModelChange()"></select>
+      <button class="model-refresh" onclick="loadModels()" title="Recarregar modelos">&#8635;</button>
+    </div>
   </div>
 
   <div class="field workspace-row">
@@ -326,6 +387,13 @@
     <button class="rag-clear-btn" onclick="ragClear()">&#128465; Limpar &iacute;ndice</button>
   </div>
 
+  <!-- Sessions -->
+  <div class="sessions-panel">
+    <div class="section-label">&#128172; Sess&otilde;es</div>
+    <button class="new-session-btn" onclick="newSession()">&#43; Nova sess&atilde;o</button>
+    <div class="sessions-list" id="sessions-list"></div>
+  </div>
+
   <button class="clear-btn" onclick="clearChat()">&#128465; Limpar conversa</button>
 </div>
 
@@ -336,7 +404,7 @@
     <button class="menu-btn" onclick="openSidebar()" aria-label="Abrir menu">☰</button>
     <div class="topbar-info">
       <div class="topbar-title" id="topbar-title">Chat</div>
-      <div class="topbar-sub">localhost:8000 · qwen2.5:14b</div>
+      <div class="topbar-sub" id="topbar-sub">localhost:8000 · carregando modelo…</div>
     </div>
     <div class="token-info" id="token-info"></div>
   </div>
@@ -372,11 +440,16 @@
 
 <script>
   /* ── State ───────────────────────────────────────────────────── */
-  let mode      = 'chat';
-  let history   = [];
-  let ws        = null;
-  let botBubble = null;
-  let botText   = '';
+  let mode             = 'chat';
+  let history          = [];
+  let agentHistory     = [];
+  let ws               = null;
+  let botBubble        = null;
+  let botText          = '';
+  let currentSessionId = null;
+  let currentModel     = 'qwen2.5:14b';
+  let currentProvider  = 'ollama';
+  let providerModels   = { ollama: [] };
 
   /* ── Sidebar (mobile) ────────────────────────────────────────── */
   function openSidebar()  { document.body.classList.add('sidebar-open'); }
@@ -414,6 +487,233 @@
   }
   checkStatus();
   setInterval(checkStatus, 15000);
+  loadProviders();
+  loadModels();
+  loadSessions();
+
+  /* ── Providers ───────────────────────────────────────────────── */
+  async function loadProviders() {
+    const sel = document.getElementById('provider-input');
+    const prev = sel.value || 'ollama';
+    try {
+      const r = await fetch('/providers');
+      const d = await r.json();
+      sel.innerHTML = '';
+      d.providers.forEach(p => {
+        const opt = document.createElement('option');
+        opt.value = p.name;
+        const status = p.available ? '● online' : '○ offline';
+        opt.textContent = `${p.name} (${status})`;
+        if (p.name === prev) opt.selected = true;
+        sel.appendChild(opt);
+        if (p.available && !providerModels[p.name]) {
+          providerModels[p.name] = [];
+        }
+      });
+      onProviderChange();
+    } catch {
+      if (sel.options.length === 0) {
+        const opt = document.createElement('option');
+        opt.value = 'ollama'; opt.textContent = 'ollama';
+        sel.appendChild(opt);
+      }
+    }
+  }
+
+  function onProviderChange() {
+    currentProvider = document.getElementById('provider-input').value;
+    const sub = document.getElementById('logo-sub');
+    if (currentProvider === 'ollama') {
+      sub.textContent = 'Ollama · local';
+    } else if (currentProvider === 'opencode-go') {
+      sub.textContent = 'OpenCode Go · cloud';
+    } else if (currentProvider === 'opencode-zen') {
+      sub.textContent = 'OpenCode Zen · cloud';
+    } else {
+      sub.textContent = `${currentProvider} · cloud`;
+    }
+    loadModels();
+  }
+
+  async function testProvider() {
+    const provider = document.getElementById('provider-input').value;
+    const btn = event.target;
+    btn.textContent = '';
+    btn.disabled = true;
+    
+    try {
+      const r = await fetch(`/providers/${provider}/test`, { method: 'POST' });
+      const d = await r.json();
+      
+      if (d.ok) {
+        alert(`✅ ${provider} OK\n\nBase URL: ${d.base_url}\nStatus: ${d.status}\nResposta: ${d.response}`);
+      } else {
+        alert(`❌ ${provider} falhou\n\nErro: ${d.error}`);
+      }
+    } catch (e) {
+      alert(`Erro ao testar: ${e.message}`);
+    } finally {
+      btn.textContent = '🔍';
+      btn.disabled = false;
+    }
+  }
+
+  /* ── Sessions ────────────────────────────────────────────── */
+  async function newSession() {
+    history = [];
+    agentHistory = [];
+    currentSessionId = null;
+    document.getElementById('messages').innerHTML =
+      `<div class="msg-inner"><div class="msg bot"><div class="avatar">♕</div><div class="bubble">Nova sessão iniciada. Como posso ajudar?</div></div></div>`;
+    document.getElementById('token-info').textContent = '';
+    document.querySelectorAll('.session-item').forEach(el => el.classList.remove('active'));
+    if (window.innerWidth <= 900) closeSidebar();
+  }
+
+  async function saveSession(model, msgs) {
+    if (!msgs || msgs.length === 0) return;
+    try {
+      if (!currentSessionId) {
+        const firstUser = msgs.find(m => m.role === 'user');
+        const title = firstUser ? firstUser.content.slice(0, 60) : 'Sessão';
+        const r = await fetch('/sessions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title, model, mode }),
+        });
+        const d = await r.json();
+        currentSessionId = d.id;
+        loadSessions();
+      }
+      await fetch(`/sessions/${currentSessionId}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: msgs, model }),
+      });
+      loadSessions();
+    } catch { /* silencioso */ }
+  }
+
+  async function loadSessions() {
+    try {
+      const r = await fetch('/sessions');
+      const d = await r.json();
+      const list = document.getElementById('sessions-list');
+      list.innerHTML = '';
+      d.sessions.forEach(s => {
+        const date = new Date(s.updated_at).toLocaleDateString('pt-BR', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
+        const el = document.createElement('div');
+        el.className = 'session-item' + (s.id === currentSessionId ? ' active' : '');
+        el.dataset.id = s.id;
+        el.innerHTML =
+          `<div class="session-info" onclick="openSession('${s.id}')">`+
+          `<div class="session-title">${esc(s.title)}</div>`+
+          `<div class="session-meta">${esc(s.model)} · ${date}</div>`+
+          `</div>`+
+          `<button class="session-del" title="Apagar" onclick="deleteSession('${s.id}',event)">×</button>`;
+        list.appendChild(el);
+      });
+    } catch { /* silencioso */ }
+  }
+
+  async function openSession(id) {
+    try {
+      const r = await fetch(`/sessions/${id}/messages`);
+      if (!r.ok) return;
+      const d = await r.json();
+      history = d.messages.filter(m => m.role !== 'system');
+      agentHistory = d.messages.filter(m => m.role !== 'system');
+      currentSessionId = id;
+      document.getElementById('messages').innerHTML = '';
+      const inner = document.createElement('div');
+      inner.className = 'msg-inner';
+      history.forEach(m => {
+        if (m.role === 'user') {
+          const el = document.createElement('div');
+          el.className = 'msg user';
+          el.innerHTML = `<div class="avatar">👤</div><div class="bubble">${esc(m.content)}</div>`;
+          inner.appendChild(el);
+        } else if (m.role === 'assistant') {
+          const el = document.createElement('div');
+          el.className = 'msg bot';
+          el.innerHTML = `<div class="avatar">♕</div><div class="bubble">${renderMd(m.content)}</div>`;
+          inner.appendChild(el);
+        }
+      });
+      document.getElementById('messages').appendChild(inner);
+      scrollBottom();
+      document.querySelectorAll('.session-item').forEach(el =>
+        el.classList.toggle('active', el.dataset.id === id)
+      );
+      updateTokenInfo();
+    } catch { /* silencioso */ }
+    if (window.innerWidth <= 900) closeSidebar();
+  }
+
+  async function deleteSession(id, e) {
+    e.stopPropagation();
+    try {
+      await fetch(`/sessions/${id}`, { method: 'DELETE' });
+      if (currentSessionId === id) clearChat();
+      loadSessions();
+    } catch { /* silencioso */ }
+  }
+
+  /* ── Models ──────────────────────────────────────────────────── */
+  async function loadModels() {
+    const sel = document.getElementById('model-input');
+    const prev = sel.value;
+    const provider = document.getElementById('provider-input').value;
+
+    try {
+      const r = await fetch(`/providers/${provider}/models`);
+      const d = await r.json();
+      
+      if (d.error) {
+        console.warn(`Erro ao carregar modelos de ${provider}:`, d.error);
+        sel.innerHTML = '';
+        const opt = document.createElement('option');
+        opt.value = d.default || getDefaultModelForProvider(provider);
+        opt.textContent = opt.value;
+        sel.appendChild(opt);
+      } else {
+        sel.innerHTML = '';
+        const models = d.models.length > 0 ? d.models : [d.default];
+        models.forEach(m => {
+          const opt = document.createElement('option');
+          opt.value = m; opt.textContent = m;
+          if (m === (prev || d.default)) opt.selected = true;
+          sel.appendChild(opt);
+        });
+      }
+    } catch (e) {
+      console.error('Erro ao carregar modelos:', e);
+      if (sel.options.length === 0) {
+        const opt = document.createElement('option');
+        opt.value = getDefaultModelForProvider(provider);
+        opt.textContent = opt.value;
+        sel.appendChild(opt);
+      }
+    }
+    onModelChange();
+  }
+
+  function getDefaultModelForProvider(provider) {
+    const defaults = {
+      'ollama': 'qwen2.5:14b',
+      'opencode-zen': 'gpt-5-nano',
+      'opencode-go': 'qwen3-coder-480b',
+      'openai': 'gpt-4o',
+      'anthropic': 'claude-sonnet-4-20250514',
+    };
+    return defaults[provider] || provider;
+  }
+
+  function onModelChange() {
+    const m = document.getElementById('model-input').value;
+    const p = document.getElementById('provider-input').value;
+    document.getElementById('topbar-sub').textContent = `localhost:8000 · ${p} · ${m}`;
+  }
 
   /* ── RAG ─────────────────────────────────────────────────────── */
   async function updateRagStatus() {
@@ -492,25 +792,50 @@
     inp.value = ''; autoResize(inp);
     addUserMsg(text);
     setSending(true);
-    const model = document.getElementById('model-input').value.trim() || 'qwen2.5:14b';
-    if (mode === 'agent') await sendAgent(text, model);
-    else                       sendChat(text, model);
+    const sel = document.getElementById('model-input');
+    const model = sel.value || 'qwen2.5:14b';
+    const provider = document.getElementById('provider-input').value;
+    currentModel = model;
+    currentProvider = provider;
+    if (mode === 'agent') await sendAgent(text, model, provider);
+    else                       sendChat(text, model, provider);
   }
 
-  function sendChat(text, model) {
+  function sendChat(text, model, provider) {
     history.push({ role: 'user', content: text });
     startBotBubble(false);
-    ensureWS(() => ws.send(JSON.stringify({ messages: history, model })));
+    ensureWS(() => ws.send(JSON.stringify({ messages: history, model, provider })));
   }
 
-  async function sendAgent(text, model) {
+  // Override onmessage para mostrar erros detalhados
+  const originalEnsureWS = ensureWS;
+  ensureWS = function(onReady) {
+    if (ws && ws.readyState === WebSocket.OPEN) { onReady(); return; }
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    ws = new WebSocket(`${proto}://${location.host}/ws/chat`);
+    ws.onopen = () => onReady();
+    ws.onmessage = e => {
+      const d = JSON.parse(e.data);
+      if (d.error) {
+        // Mostrar erro detalhado
+        appendChunk(' Erro: ' + d.error);
+        finishBot();
+        return;
+      }
+      if (d.content) appendChunk(d.content);
+      if (d.done) finishBot();
+    };
+    ws.onclose = ws.onerror = () => { ws = null; };
+  };
+
+  async function sendAgent(text, model, provider) {
     const workspace = document.getElementById('workspace-input').value.trim() || '.';
     startBotBubble(true);
     try {
       const r = await fetch('/agent', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ task: text, workspace, model, max_iterations: 20 })
+        body: JSON.stringify({ task: text, workspace, model, provider, max_iterations: 40, prior_context: agentHistory })
       });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const d = await r.json();
@@ -533,6 +858,12 @@
       botText = ''; setBubbleHTML('');
       appendChunk('⚠️ Erro: ' + e.message);
     }
+    await saveSession(model, [
+      { role: 'user', content: text },
+      { role: 'assistant', content: botText || 'Tarefa concluida' }
+    ]);
+    agentHistory.push({ role: 'user', content: text });
+    agentHistory.push({ role: 'assistant', content: botText || 'Tarefa concluida' });
     finishBot();
   }
 
@@ -579,7 +910,10 @@
   }
 
   function finishBot() {
-    if (mode === 'chat') history.push({ role: 'assistant', content: botText });
+    if (mode === 'chat') {
+      history.push({ role: 'assistant', content: botText });
+      saveSession(currentModel, history);
+    }
     updateTokenInfo();
     botBubble = null; botText = '';
     setSending(false);
@@ -588,9 +922,12 @@
 
   function clearChat() {
     history = [];
+    agentHistory = [];
+    currentSessionId = null;
     document.getElementById('messages').innerHTML =
-      `<div class="msg-inner"><div class="msg bot"><div class="avatar">♛</div><div class="bubble">Conversa reiniciada.</div></div></div>`;
+      `<div class="msg-inner"><div class="msg bot"><div class="avatar">♕</div><div class="bubble">Conversa reiniciada.</div></div></div>`;
     document.getElementById('token-info').textContent = '';
+    document.querySelectorAll('.session-item').forEach(el => el.classList.remove('active'));
   }
 
   function setSending(v) { document.getElementById('send-btn').disabled = v; }

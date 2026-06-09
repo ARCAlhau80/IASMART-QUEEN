@@ -67,7 +67,7 @@ def test_sandbox_read_missing_file(tmp_path: Path) -> None:
 # Agent endpoint integration tests
 # ---------------------------------------------------------------------------
 
-def _make_ollama_final(text: str) -> dict:
+def _make_provider_final(text: str) -> dict:
     return {
         "model": "qwen2.5:14b",
         "message": {"role": "assistant", "content": text, "tool_calls": None},
@@ -77,9 +77,9 @@ def _make_ollama_final(text: str) -> dict:
 
 def test_agent_completes_simple_task(tmp_path: Path) -> None:
     with patch(
-        "src.iasmart_queen.ollama_client.chat",
+        "src.iasmart_queen.providers.OllamaProvider.chat",
         new_callable=AsyncMock,
-        return_value=_make_ollama_final("Tarefa concluida com sucesso."),
+        return_value=_make_provider_final("Tarefa concluida com sucesso."),
     ):
         resp = client.post(
             "/agent",
@@ -105,10 +105,10 @@ def test_agent_uses_tool_then_finishes(tmp_path: Path) -> None:
         },
         "done": True,
     }
-    final_response = _make_ollama_final("Encontrei readme.md no diretorio.")
+    final_response = _make_provider_final("Encontrei readme.md no diretorio.")
 
     with patch(
-        "src.iasmart_queen.ollama_client.chat",
+        "src.iasmart_queen.providers.OllamaProvider.chat",
         new_callable=AsyncMock,
         side_effect=[tool_call_response, final_response],
     ):

@@ -1,0 +1,66 @@
+﻿{
+    "$schema": "https://opencode.ai/config.json",
+    "provider": {
+        "ollama": {
+            "npm": "@ai-sdk/openai-compatible",
+            "name": "Ollama (local)",
+            "options": {
+                "baseURL": "http://localhost:11434/v1"
+            },
+            "models": {
+                "qwen2.5:14b": {
+                    "name": "Qwen 2.5 14B (local)",
+                    "limit": {
+                        "context": 32768,
+                        "output": 8192
+                    }
+                },
+                "qwen2.5-coder:7b": {
+                    "name": "Qwen 2.5 Coder 7B (local)"
+                },
+                "llama3.2:3b": {
+                    "name": "Llama 3.2 3B (local)"
+                },
+                "nomic-embed-text": {
+                    "name": "Nomic Embed Text (embeddings)"
+                }
+            }
+        }
+    },
+    "mcp": {
+        "iasmart-rag": {
+            "type": "local",
+            "command": ["python", "-m", "iasmart_queen.mcp.rag_server"],
+            "enabled": true,
+            "environment": {
+                "PYTHONPATH": "src"
+            }
+        },
+        "iasmart-knowledge": {
+            "type": "local",
+            "command": ["python", "-m", "iasmart_queen.mcp.knowledge_server"],
+            "enabled": true,
+            "environment": {
+                "PYTHONPATH": "src"
+            }
+        }
+    },
+    "agent": {
+        "build": {
+            "model": "ollama/qwen2.5:14b",
+            "temperature": 0.2,
+            "permission": {
+                "iasmart-rag_*": "allow",
+                "iasmart-knowledge_*": "allow"
+            }
+        },
+        "plan": {
+            "model": "ollama/qwen2.5:14b",
+            "temperature": 0.1,
+            "permission": {
+                "iasmart-rag_*": "allow",
+                "iasmart-knowledge_*": "allow"
+            }
+        }
+    }
+}

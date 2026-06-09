@@ -7,8 +7,6 @@ import logging
 from pathlib import Path
 from typing import Any, AsyncGenerator
 
-from . import ollama_client
-from .agent_tools import TOOLS_SCHEMA, FileSandbox
 from .models import (
     AgentRequest,
     AgentResponse,
@@ -18,25 +16,34 @@ from .models import (
     Message,
     Role,
 )
+from .providers import Provider, ProviderRegistry
+from .agent_tools import TOOLS_SCHEMA, FileSandbox
 from . import rag as rag_module
 
 logger = logging.getLogger(__name__)
 
-_AGENT_SYSTEM_PROMPT = """Voce e IASMART-QUEEN, um agente de IA local rodando com Ollama (qwen2.5:14b).
-Voce pode manipular arquivos dentro do workspace fornecido para completar tarefas de desenvolvimento.
 
-Diretrizes:
-- Sempre use as ferramentas disponíveis para explorar o contexto antes de fazer mudancas.
-- Leia os arquivos relevantes antes de modificar qualquer coisa.
-- Ao escrever codigo, siga os padroes e convencoes ja existentes no projeto.
-- Ao concluir, forneça um resumo claro do que foi feito.
-- Se nao conseguir completar a tarefa, explique o motivo com clareza.
-"""
+def _agent_system_prompt(model: str) -> str:
+    return (
+        f"Voce e IASMART-QUEEN, um agente de IA rodando com {model}.\n"
+        "Voce pode manipular arquivos dentro do workspace fornecido para completar tarefas de desenvolvimento.\n\n"
+        "REGRAS OBRIGATORIAS — siga SEMPRE:\n"
+        "1. Execute a tarefa COMPLETAMENTE de forma autonoma, sem parar no meio para pedir permissao ou confirmacao.\n"
+        "2. NUNCA encerre com frases como 'me avise se quiser mais detalhes', 'posso continuar se desejar' ou similares enquanto a tarefa ainda nao estiver 100% concluida.\n"
+        "3. Continue chamando ferramentas quantas vezes forem necessarias ate ter explorado tudo que a tarefa exige.\n"
+        "4. Nao se limite a estrutura superficial — leia os arquivos relevantes, subpastas e dependencias.\n"
+        "5. Leia os arquivos antes de modifica-los. Siga os padroes e convencoes ja existentes no projeto.\n"
+        "6. Somente retorne sua resposta final quando tiver respondido TODOS os aspectos da tarefa.\n"
+        "7. Se nao conseguir completar por limitacao real (arquivo nao existe, erro de acesso), explique com clareza e pare.\n"
+    )
 
-_CHAT_SYSTEM_PROMPT = """Voce e IASMART-QUEEN, um assistente de IA local e inteligente rodando com Ollama (qwen2.5:14b).
-Voce ajuda com programacao, arquitetura de software, revisao de codigo e questoes tecnicas em geral.
-Responda de forma clara, concisa e tecnica. Prefira exemplos praticos.
-"""
+
+def _chat_system_prompt(model: str) -> str:
+    return (
+        f"Voce e IASMART-QUEEN, um assistente de IA inteligente rodando com {model}.\n"
+        "Voce ajuda com programacao, arquitetura de software, revisao de codigo e questoes tecnicas em geral.\n"
+        "Responda de forma clara, concisa e tecnica. Prefira exemplos praticos.\n"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -44,28 +51,57 @@ Responda de forma clara, concisa e tecnica. Prefira exemplos praticos.
 # ---------------------------------------------------------------------------
 
 class ChatService:
+    def __init__(self, registry: ProviderRegistry) -> None:
+        self._registry = registry
+
+    def _resolve_provider(self, req_provider: str | None, model: str) -> Provider:
+        if req_provider:
+            p = self._registry.get(req_provider)
+            if p is None:
+                raise ValueError(f"Provider nao encontrado: {req_provider}. Disponiveis: {self._registry.list_providers()}")
+            return p
+        return self._registry.provider_for_model(model)
+
+    def _resolve_model(self, provider: Provider, req_provider: str | None, model: str) -> str:
+        if req_provider and model == "qwen2.5:14b" and hasattr(provider, "default_model"):
+            return provider.default_model
+        return model
+
     async def chat(self, req: ChatRequest) -> ChatResponse:
-        system = req.system_prompt or _CHAT_SYSTEM_PROMPT
+        provider = self._resolve_provider(req.provider, req.model)
+        model = self._resolve_model(provider, req.provider, req.model)
+        system = req.system_prompt or _chat_system_prompt(model)
         system += _rag_inject(req.messages[-1].content)
         messages = _build_messages(req.messages, system)
-        response = await ollama_client.chat(messages, model=req.model)
+        response = await provider.chat(messages, model=model)
+        
+        logger.info(f"[ChatService] Provider: {provider.name}, Model: {model}")
+        logger.debug(f"[ChatService] Response: {json.dumps(response, ensure_ascii=False)[:500]}")
+        
         msg_data = response.get("message", {})
+        content = msg_data.get("content", "")
+        
+        if not content:
+            logger.warning(f"[ChatService] Empty content from provider {provider.name}")
+        
         return ChatResponse(
             message=Message(
                 role=Role(msg_data.get("role", "assistant")),
-                content=msg_data.get("content", ""),
+                content=content,
             ),
-            model=response.get("model", req.model),
+            model=response.get("model", model),
             done=response.get("done", True),
         )
 
     async def chat_stream(
         self, req: ChatRequest
     ) -> AsyncGenerator[str, None]:
-        system = req.system_prompt or _CHAT_SYSTEM_PROMPT
+        provider = self._resolve_provider(req.provider, req.model)
+        model = self._resolve_model(provider, req.provider, req.model)
+        system = req.system_prompt or _chat_system_prompt(model)
         system += _rag_inject(req.messages[-1].content)
         messages = _build_messages(req.messages, system)
-        async for chunk in ollama_client.chat_stream(messages, model=req.model):
+        async for chunk in provider.chat_stream(messages, model=model):
             yield chunk
 
 
@@ -74,6 +110,22 @@ class ChatService:
 # ---------------------------------------------------------------------------
 
 class AgentService:
+    def __init__(self, registry: ProviderRegistry) -> None:
+        self._registry = registry
+
+    def _resolve_provider(self, req_provider: str | None, model: str) -> Provider:
+        if req_provider:
+            p = self._registry.get(req_provider)
+            if p is None:
+                raise ValueError(f"Provider nao encontrado: {req_provider}. Disponiveis: {self._registry.list_providers()}")
+            return p
+        return self._registry.provider_for_model(model)
+
+    def _resolve_model(self, provider: Provider, req_provider: str | None, model: str) -> str:
+        if req_provider and model == "qwen2.5:14b" and hasattr(provider, "default_model"):
+            return provider.default_model
+        return model
+
     async def run(self, req: AgentRequest) -> AgentResponse:
         workspace_path = Path(req.workspace).resolve()
         try:
@@ -81,28 +133,35 @@ class AgentService:
         except ValueError as exc:
             return AgentResponse(result=str(exc), done=False)
 
-        system = req.system_prompt or _AGENT_SYSTEM_PROMPT
+        provider = self._resolve_provider(req.provider, req.model)
+        model = self._resolve_model(provider, req.provider, req.model)
+
+        system = req.system_prompt or _agent_system_prompt(model)
         system += _rag_inject(req.task)
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": system},
-            {"role": "user", "content": req.task},
         ]
+        for ctx in req.prior_context:
+            role = ctx.get("role", "user")
+            if role in ("user", "assistant"):
+                messages.append({"role": role, "content": ctx.get("content", "")})
+        messages.append({"role": "user", "content": req.task})
 
         steps: list[AgentStep] = []
         iterations = 0
 
         for iteration in range(req.max_iterations):
             iterations = iteration + 1
-            logger.info("Agent iteration %d", iterations)
+            logger.info("Agent iteration %d (provider=%s, model=%s)", iterations, provider.name, model)
 
             try:
-                response = await ollama_client.chat(
-                    messages, model=req.model, tools=TOOLS_SCHEMA
+                response = await provider.chat(
+                    messages, model=model, tools=TOOLS_SCHEMA
                 )
             except Exception as exc:
-                logger.error("Ollama error: %s", exc)
+                logger.error("Provider error [%s]: %s", provider.name, exc)
                 return AgentResponse(
-                    result=f"Erro ao comunicar com Ollama: {exc}",
+                    result=f"Erro ao comunicar com {provider.name} ({type(exc).__name__}): {exc or 'sem mensagem'}",
                     steps=steps,
                     done=False,
                     iterations=iterations,
@@ -111,7 +170,6 @@ class AgentService:
             msg = response.get("message", {})
             tool_calls: list[dict[str, Any]] = msg.get("tool_calls") or []
 
-            # Sem tool calls → resposta final
             if not tool_calls:
                 final_content = msg.get("content", "Tarefa concluida.")
                 return AgentResponse(
@@ -121,10 +179,8 @@ class AgentService:
                     iterations=iterations,
                 )
 
-            # Adiciona a mensagem do assistente ao historico
             messages.append({"role": "assistant", "content": msg.get("content", ""), "tool_calls": tool_calls})
 
-            # Executa cada tool call
             for tc in tool_calls:
                 fn = tc.get("function", {})
                 tool_name: str = fn.get("name", "")
@@ -145,7 +201,6 @@ class AgentService:
 
                 steps.append(step)
 
-                # Retorna resultado da tool para o modelo
                 messages.append({
                     "role": "tool",
                     "content": json.dumps(result, ensure_ascii=False),

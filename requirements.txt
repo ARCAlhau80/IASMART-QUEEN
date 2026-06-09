@@ -8,3 +8,4 @@ pytest-cov==5.0.0
 python-dotenv==1.0.1
 duckduckgo-search>=6.0.0
 chromadb>=0.6.0
+mcp[cli]>=1.0.0

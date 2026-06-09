@@ -40,6 +40,10 @@ class ChatRequest(BaseModel):
     model: str = "qwen2.5:14b"
     stream: bool = False
     system_prompt: Optional[str] = None
+    provider: Optional[str] = Field(
+        default=None,
+        description="Provider a usar: ollama, opencode-zen, opencode-go, openai, anthropic, nvidia, openrouter. Auto-detect se omitido.",
+    )
 
 
 class ChatResponse(BaseModel):
@@ -63,8 +67,16 @@ class AgentRequest(BaseModel):
     task: str = Field(..., min_length=1, description="Tarefa a ser executada pelo agente")
     workspace: str = Field(default=".", description="Diretorio raiz para operacoes de arquivo")
     model: str = "qwen2.5:14b"
-    max_iterations: int = Field(default=15, ge=1, le=50)
+    max_iterations: int = Field(default=25, ge=1, le=80)
     system_prompt: Optional[str] = None
+    provider: Optional[str] = Field(
+        default=None,
+        description="Provider a usar: ollama, opencode-zen, opencode-go, openai, anthropic, nvidia, openrouter. Auto-detect se omitido.",
+    )
+    prior_context: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description="Historico de interacoes anteriores nesta sessao"
+    )
 
 
 class AgentResponse(BaseModel):
@@ -97,3 +109,60 @@ class RAGIndexResponse(BaseModel):
     files: int
     chunks: int
     workspace: str
+
+
+# ---------------------------------------------------------------------------
+# Models
+# ---------------------------------------------------------------------------
+
+class ModelsListResponse(BaseModel):
+    models: list[str]
+    default: str
+
+
+# ---------------------------------------------------------------------------
+# Sessions
+# ---------------------------------------------------------------------------
+
+class SessionInfo(BaseModel):
+    id: str
+    title: str
+    model: str
+    mode: str
+    created_at: str
+    updated_at: str
+
+
+class SessionListResponse(BaseModel):
+    sessions: list[SessionInfo]
+
+
+class SessionCreate(BaseModel):
+    title: str = Field(..., min_length=1, max_length=80)
+    model: str
+    mode: str = "chat"
+
+
+class SaveMessagesRequest(BaseModel):
+    messages: list[dict[str, Any]]
+    model: str
+
+
+class SessionMessagesResponse(BaseModel):
+    session_id: str
+    messages: list[dict[str, Any]]
+
+
+# ---------------------------------------------------------------------------
+# Providers
+# ---------------------------------------------------------------------------
+
+class ProviderInfo(BaseModel):
+    name: str
+    available: bool
+    default_model: str = ""
+
+
+class ProviderListResponse(BaseModel):
+    providers: list[ProviderInfo]
+    default: str

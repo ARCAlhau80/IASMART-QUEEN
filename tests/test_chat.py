@@ -9,7 +9,7 @@ from src.iasmart_queen.main import app
 
 client = TestClient(app)
 
-_OLLAMA_RESPONSE = {
+_PROVIDER_RESPONSE = {
     "model": "qwen2.5:14b",
     "message": {"role": "assistant", "content": "Ola! Como posso ajudar?"},
     "done": True,
@@ -18,9 +18,9 @@ _OLLAMA_RESPONSE = {
 
 def test_chat_returns_assistant_message() -> None:
     with patch(
-        "src.iasmart_queen.ollama_client.chat",
+        "src.iasmart_queen.providers.OllamaProvider.chat",
         new_callable=AsyncMock,
-        return_value=_OLLAMA_RESPONSE,
+        return_value=_PROVIDER_RESPONSE,
     ):
         resp = client.post(
             "/chat",
@@ -40,7 +40,7 @@ def test_chat_invalid_payload_returns_422() -> None:
 
 def test_chat_ollama_error_returns_502() -> None:
     with patch(
-        "src.iasmart_queen.ollama_client.chat",
+        "src.iasmart_queen.providers.OllamaProvider.chat",
         new_callable=AsyncMock,
         side_effect=Exception("connection refused"),
     ):
@@ -56,7 +56,7 @@ def test_chat_stream_returns_sse() -> None:
         yield "Ola "
         yield "mundo!"
 
-    with patch("src.iasmart_queen.service.ollama_client.chat_stream", side_effect=fake_stream):
+    with patch("src.iasmart_queen.providers.OllamaProvider.chat_stream", side_effect=fake_stream):
         resp = client.post(
             "/chat/stream",
             json={"messages": [{"role": "user", "content": "Ola"}]},

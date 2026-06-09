@@ -1,4 +1,6 @@
-﻿from unittest.mock import AsyncMock, patch
+﻿"""Testes para health, providers e endpoint legacy."""
+
+from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 
@@ -8,23 +10,62 @@ client = TestClient(app)
 
 
 def test_health_ok() -> None:
-    with patch("src.iasmart_queen.main.ollama_client.health_check", new_callable=AsyncMock, return_value=True):
-        response = client.get("/health")
-    assert response.status_code == 200
-    data = response.json()
+    with patch(
+        "src.iasmart_queen.ollama_client.health_check",
+        new_callable=AsyncMock,
+        return_value=True,
+    ):
+        resp = client.get("/health")
+    assert resp.status_code == 200
+    data = resp.json()
     assert data["status"] == "ok"
-    assert data["service"] == "IASMART-QUEEN"
+    assert data["ollama"] == "online"
+    assert "providers" in data
 
 
 def test_health_ollama_offline() -> None:
-    with patch("src.iasmart_queen.main.ollama_client.health_check", new_callable=AsyncMock, return_value=False):
-        response = client.get("/health")
-    assert response.status_code == 200
-    assert response.json()["ollama"] == "offline"
+    with patch(
+        "src.iasmart_queen.ollama_client.health_check",
+        new_callable=AsyncMock,
+        return_value=False,
+    ):
+        resp = client.get("/health")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["ollama"] == "offline"
 
 
 def test_process_legacy() -> None:
-    response = client.post("/process", json={"data": {}})
-    assert response.status_code == 200
-    assert response.json()["status"] == "ok"
+    resp = client.post("/process", json={"data": {"key": "value"}})
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "ok"
 
+
+def test_providers_list() -> None:
+    with patch(
+        "src.iasmart_queen.providers.OllamaProvider.health_check",
+        new_callable=AsyncMock,
+        return_value=True,
+    ):
+        resp = client.get("/providers")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "providers" in data
+    assert "default" in data
+    assert len(data["providers"]) >= 1
+    ollama = next(p for p in data["providers"] if p["name"] == "ollama")
+    assert ollama["available"] is True
+
+
+def test_set_default_provider() -> None:
+    resp = client.post("/providers/ollama/default")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["ok"] is True
+    assert data["default"] == "ollama"
+
+
+def test_set_default_provider_not_found() -> None:
+    resp = client.post("/providers/inexistente/default")
+    assert resp.status_code == 404
